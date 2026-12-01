@@ -25,9 +25,11 @@ test('displaced OCR spaces do not paint wide bands while missing-text carets sta
       const text = tool.measureHighlights(div, index, [hit], hit);
       const caret = tool.measureHighlights(div, { raw, fontRuns: () => [parts[1]] },
         [{ start: 5, end: 6, difference: { html: 'missing', pdf: ' ' } }]);
-      return { boxes: text.boxes, caret: caret.boxes, raw: div.textContent, spaceWidth: space.getBoundingClientRect().width };
+      return { boxes: text.boxes, clickBoxes: text.notices[0].clickBoxes,
+        caret: caret.boxes, raw: div.textContent, spaceWidth: space.getBoundingClientRect().width };
     });
     assert.equal(result.boxes.length, 2);
+    assert.deepEqual(result.clickBoxes, result.boxes, 'clicking uses the two painted regions and skips the gap');
     assert.ok(result.spaceWidth > 400, 'the OCR space really spans most of the page');
     assert.ok(result.boxes.every(box => box.w > 0 && box.w < .15));
     assert.equal(result.caret.length, 1);

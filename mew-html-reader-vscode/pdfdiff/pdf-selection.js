@@ -507,11 +507,12 @@ if (typeof module === 'object' && module.exports) {
       const y = page && (event.clientY - page.top) / page.height;
       const distance = box => Math.hypot(Math.max(box.x - x, x - box.x - box.w, 0) * page.width,
         Math.max(box.y - y, y - box.y - box.h, 0) * page.height);
-      const notice = painted?.notices?.filter(({ box }) => box
+      const notice = painted?.notices?.flatMap(notice =>
+        (notice.clickBoxes || [notice.box]).map(box => ({ notice, box }))).filter(({ box }) => box
         && event.clientX >= page.left + box.x * page.width - (box.caret ? 8 : 3) && event.clientX <= page.left + (box.x + box.w) * page.width + (box.caret ? 8 : 3)
         && event.clientY >= page.top + box.y * page.height - (box.caret ? 3 : 0) && event.clientY <= page.top + (box.y + box.h) * page.height + (box.caret ? 3 : 0))
-        .sort(({ box: a, missing: am }, { box: b, missing: bm }) => distance(a) - distance(b)
-          || Math.abs(x - a.x - a.w / 2) - Math.abs(x - b.x - b.w / 2) || Number(!!bm) - Number(!!am))[0];
+        .sort(({ box: a, notice: { missing: am } }, { box: b, notice: { missing: bm } }) => distance(a) - distance(b)
+          || Math.abs(x - a.x - a.w / 2) - Math.abs(x - b.x - b.w / 2) || Number(!!bm) - Number(!!am))[0]?.notice;
       if (notice) { notifiedSelection = null; publishDifferences(div, painted, [notice], true, 'pdf'); }
       else if (event?.type === 'pointerup' && viewer.container.contains(event.target)) {
         api.clearReviewPointer();
@@ -542,11 +543,15 @@ if (typeof module === 'object' && module.exports) {
     const model = editor?.getModel();
     if (!model || !editor.setSelection) return;
     activeEditor = editor;
-    const index = review.locator.editorSourceIndex(editor.document), { hit, range: missingAnchor, difference } = index.locateSource(chunks);
+    const index = review.locator.editorSourceIndex(editor.document);
+    const { hit, missing, difference } = index.locateSource(chunks, review.locator.textEnabled);
     select([]);
     for (const chunk of chunks) {
-      const result = nativeBoxes(chunk.div, [], [{ range: missingAnchor || { start: chunk.start, end: chunk.end }, difference }]);
-      paint(chunk.div, result.boxes, result.notices.map(notice => ({ ...notice, source: hit && { index, start: hit.start, end: hit.end } })));
+      const range = missing ? index.missingRange(chunk.index, hit.start, hit.end, missing)
+        : { start: chunk.start, end: chunk.end };
+      if (!range) continue;
+      const result = nativeBoxes(chunk.div, [], [{ range, difference, source: hit && { index, start: hit.start, end: hit.end } }]);
+      paint(chunk.div, result.boxes, result.notices, missing ? 'pdf' : undefined);
     }
     report("idle", { mode: "pdf-selection", differences: difference ? [difference] : [] });
     if (!hit) return; // An ambiguous match must not move the editor selection.
@@ -613,11 +618,11 @@ if (typeof module === 'object' && module.exports) {
     layers.set(div, index);
     return index;
   }
-  function nativeBoxes(div, queries, targets = []) {
+  function nativeBoxes(div, queries, targets = [], markers = false) {
     const index = layerIndex(div);
     if (!index) return { boxes: [], count: 0, pending: true };
     const { hits, focusHit } = index.locateLayer(queries, targets);
-    const result = review.highlights.measureHighlights(div, index, hits, focusHit);
+    const result = review.highlights.measureHighlights(div, index, hits, focusHit, markers);
     // Reuse the confirmed PDF item when its counterpart has no measurable text.
     if (!result.notices.length) result.notices = targets.filter(target => target.marked && target.source && target.difference && !target.difference.missing).map(target => {
       const viewport = viewer.getPageView(target.pageNumber - 1)?.viewport, item = target.item;
@@ -628,9 +633,9 @@ if (typeof module === 'object' && module.exports) {
     });
     return result;
   }
-  function paint(div, boxes, notices = []) {
+  function paint(div, boxes, notices, side) {
     const painted = review.highlights.paintHighlight(div, boxes, options.color);
-    if (notices.length) publishDifferences(div, painted, notices);
+    if (notices.length) publishDifferences(div, painted, notices, false, side);
   }
   async function refreshReviewPointer() {
     const pointer = reviewPointer || defaultPointer;
@@ -644,7 +649,7 @@ if (typeof module === 'object' && module.exports) {
       const div = viewer.getPageView(number - 1)?.div;
       if (!div) continue;
       visible.add(div);
-      const result = nativeBoxes(div, [], targets.filter(target => target.pageNumber === number));
+      const result = nativeBoxes(div, [], targets.filter(target => target.pageNumber === number), true);
       // Painting a marker must not publish selection events that could reopen
       // the popup on its previous side during a window switch; clicks publish it.
       if (result.pending) {
@@ -704,7 +709,7 @@ if (typeof module === 'object' && module.exports) {
     }
     const locations = locationSearch.locations;
     publishSources();
-    publishDifferences(null, null, locations?.flatMap(location => location.notice && (location.notice.missing || !location.targets.length) ? [location.notice] : []) || [], true);
+    publishDifferences(null, null, locations?.flatMap(location => location.notice && !location.targets.length ? [location.notice] : []) || [], true);
     const exact = locations?.flatMap(location => location.targets) || [];
     const queries = locations?.flatMap(location => location.targets.length ? [] : location.queries || [location.entry.text]) || [];
     if (!positioned && exact.length) {

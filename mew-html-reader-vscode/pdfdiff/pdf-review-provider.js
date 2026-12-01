@@ -501,9 +501,12 @@ class PdfLocator {
     const pageIndexes = visible.map(page => page.index), searchPages = [...visible, null];
     const hasLayoutBreaks = full?.pages?.some(page => page.breaks?.length), prepared = new Map(), locations = [];
     for (const originalEntry of entries) {
-      const { index: source, start, end, marked } = originalEntry;
+      const { index: source, start, end, marked, pdfRange } = originalEntry;
+      const candidatePage = pdfRange?.index;
+      const pageNumber = candidatePage && (candidatePage.number ?? candidatePage.sourcePages?.[0] ?? visible.find(page => page.index === candidatePage)?.number);
+      const exact = candidatePage && (candidatePage.pages || pageNumber !== undefined);
       let data, fragments;
-      if (source) {
+      if (source && !exact) {
         data = prepared.get(source);
         if (!data) prepared.set(source, data = {
           missing: source.getDifferences(pageIndexes).items.filter(item => item.missing),
@@ -527,7 +530,8 @@ class PdfLocator {
           entry.start === entry.end ? entry.marked && entry.start >= sourceStart && entry.start <= sourceEnd
             : entry.start < sourceEnd && entry.end > sourceStart);
         let index = full, number, hit;
-        if (absent) hit = full && source.missingRange(full, absent.sourceStart, absent.sourceEnd, absent.comparison);
+        if (exact) { hit = pdfRange; index = candidatePage; number = pageNumber; }
+        else if (absent) hit = full && source.missingRange(full, absent.sourceStart, absent.sourceEnd, absent.comparison);
         else if (!source) hit = !visibleOnly && full?.search(entry);
         else for (const page of searchPages) {
           const target = page ? page.index : full;
@@ -550,8 +554,7 @@ class PdfLocator {
         const targets = [];
         for (const page of targetPages) {
           if (absent) {
-            if (hit && (hit.start < page.start || hit.end > page.end || hit.endBias && hit.start === page.start)) continue;
-            const range = hit ? { ...hit, start: hit.start - page.start, end: hit.end - page.start }
+            const range = hit ? source.missingRange(index, start, end, absent.comparison, page)
               : page.index?.raw.trim() && source.missingRange(page.index, start, end, absent.comparison);
             if (range) targets.push({ pageNumber: page.number, range, start, end, marked: true, source: span, difference, text: counterpart,
               ...(hit && { item: page.parts.find(part => part.end >= hit.start)?.item }) });
@@ -561,7 +564,8 @@ class PdfLocator {
           const fragment = index.entry(Math.max(hit.start, page.start), Math.min(hit.end, page.end), entry.marked, undefined, page);
           const sourceRange = entry.marked || start === end ? entry : source?.range(index, fragment.start, fragment.end, true, hit.connection);
           targets.push({ pageNumber: page.number, item: page.parts.find(part => part.end > fragment.start)?.item, difference,
-            layer: index.layer, range: index.layer && { start: fragment.start, end: fragment.end }, marked: entry.marked,
+            layer: index.layer, range: (exact || index.layer) && { start: fragment.start - page.start, end: fragment.end - page.start },
+            ...(exact && { pageText: index.raw.slice(page.start, page.end) }), marked: entry.marked,
             text: fragment.text, before: fragment.before, after: fragment.after, ...(difference && span && { source: span }),
             ...((sourceRange || caret) && { index: source, start: sourceRange?.start ?? start, end: sourceRange?.end ?? end }) });
         }
@@ -738,8 +742,9 @@ async function openDifference({ editor, model: expectedModel, pdf, ...request })
   if (model && request.notice.source
     && (!item || context.snapshot !== editor.document?.snapshot || editor.getSelection?.()?.toString() !== range)) return;
   dismissed = null;
+  if (nativeEditor && item && (request.side === 'html' || request.notice.missing))
+    host.showHover(review, context, item, items, request.notice.source);
   if (nativeEditor && request.side === 'html') {
-    if (item) host.showHover(review, context, item, items, request.notice.source);
     if (!request.userSelection) return;
     request.side = 'pdf';
   }
@@ -857,7 +862,7 @@ window.PdfReviewReady = (async () => {
   if (!window.ReplacementReview || !window.ReviewHighlights) await import('./replacement-review.js');
   host = window.ReplacementReview;
   highlights = window.ReviewHighlights.create({ document, classes: {
-    selection: 'mew-pdf-selection-highlight', pointer: 'mew-pdf-review-pointer', caret: 'mew-pdf-selection-caret' } });
+    selection: 'mew-pdf-selection-highlight', pointer: 'mew-pdf-review-pointer', caret: 'mew-pdf-selection-caret', missing: 'mew-pdf-missing-caret' } });
   const events = Object.entries({ 'pdf-selection-difference': onDifference, 'pdf-selection-sources': onSources, 'pdf-selection-reset': highlights.clearMarks,
     'replacement-review-closed': ({ detail: { id, editor, model } }) => {
     const api = selection();

@@ -15,7 +15,8 @@ body.dark{--mew-review-accent:#3994bc;--mew-review-highlight:#3994bc26;--mew-rev
 .replacement-review .monaco-diff-editor .line-insert,.replacement-review .monaco-diff-editor .line-delete{background:transparent}
 .replacement-review [data-apply][aria-pressed="true"]{background:var(--mew-review-active);box-shadow:inset 0 0 0 1px var(--mew-review-accent)}
 .mew-pdf-review-pointer>div{background:var(--mew-review-active)!important}
-.mew-pdf-review-pointer.mew-pdf-default-highlight>div{background:var(--mew-review-highlight)!important;box-shadow:inset 0 -1px var(--mew-review-accent)}
+.mew-pdf-review-pointer.mew-pdf-default-highlight>div,
+.mew-pdf-selection-highlight:not(.mew-pdf-review-pointer)>div.mew-pdf-missing-caret{background:var(--mew-review-highlight)!important;box-shadow:inset 0 -1px var(--mew-review-accent)}
 .replacement-review [data-comparison]{display:flex;flex-direction:column;flex-shrink:1;min-height:0;max-height:50vh;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;gap:8px}
 .replacement-review [data-comparison]>div{min-height:0;overflow:auto}
 :is(body,body.dark) .replacement-review,:is(body,body.dark) .replacement-review [data-comparison]>div{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted,#888) 35%,transparent) transparent}

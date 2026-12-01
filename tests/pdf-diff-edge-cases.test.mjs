@@ -78,6 +78,26 @@ test('visible-page lookup keeps a complete ng der Demokraten selection', () => {
     'the aligned phrase never enters the default review queue');
 });
 
+test('a line-end candidate keeps its exact PDF counterpart on a rebuilt text layer', () => {
+  const { PdfConnections, PdfLocator } = engine(), pdf = {};
+  const locator = new PdfLocator({}, { document: {} });
+  const source = new PdfConnections(locator, 'ein Fallen der Preise von Porter und Ale');
+  const raw = "ein Fallen der P ' -^ eise von Porter und Ale", offset = 7;
+  const page = { number: 2, start: offset, end: offset + raw.length, parts: [] };
+  const target = new PdfConnections(locator, { raw: 'Header\n' + raw, pages: [page], sourcePages: [2] });
+  const pair = source.remember(0, source.raw.length, target, page.start, page.end);
+  const item = source.candidates([target], [pair]).find(item => item.comparison.html === 'r');
+  assert.equal(item.comparison.pdf, "'");
+
+  const layer = new PdfConnections(locator, { raw, layer: {} });
+  const [{ targets }] = locator.findLocations(pdf, [source.candidateEntry(item)], true, [{ number: 2, index: layer }]);
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0].pageNumber, 2);
+  const { hits: [hit] } = layer.locateLayer([], targets);
+  assert.equal(layer.raw.slice(hit.start, hit.end), "'");
+  assert.equal(hit.difference.pdf, "'");
+});
+
 test('empty and newline-leading differences keep their comparison when mapping back from a marker', () => {
   const api = engine();
   for (const [html, pdf] of [['AB', 'AXB'], ['A\nB', 'A X B']]) {

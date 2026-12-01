@@ -182,12 +182,12 @@ if (typeof module === 'object' && module.exports) {
   window.ReviewHighlights = { create };
   function create({ document = window.document, classes = {} }) {
     const { selection: selectionClass = 'review-highlight', pointer: pointerClass = 'review-pointer',
-      caret: caretClass = 'review-caret' } = classes;
+      caret: caretClass = 'review-caret', missing: missingClass } = classes;
     const selectionAreas = new Map(), pointerAreas = new Map(), marks = new Map(), measurements = new WeakMap();
     return { measureHighlights, paintHighlight, clearHighlights, clearMarks, updateSource, selectionRange,
       getHighlight: (div, pointer = false) => (pointer ? pointerAreas : selectionAreas).get(div),
       dispose() { clearHighlights(); clearHighlights(true); clearMarks(); } };
-    function measureHighlights(div, index, hits, focusHit) {
+    function measureHighlights(div, index, hits, focusHit, markers = true) {
       const page = div.getBoundingClientRect(), sx = page.width / div.offsetWidth, sy = page.height / div.offsetHeight;
       const width = div.clientWidth * sx, height = div.clientHeight * sy;
       const boxes = [], notices = [];
@@ -235,9 +235,14 @@ if (typeof module === 'object' && module.exports) {
           if (noticeBox) cache.ranges.set(key, measured);
           if (cache.ranges.size > 256) cache.ranges.delete(cache.ranges.keys().next().value);
         }
-        boxes.push(...measured.boxes);
+        const missing = missingClass && hit.difference?.missing;
+        if (missing && (markers || caret) && measured.focus) {
+          const first = measured.focus;
+          boxes.push(measured.marker ||= { ...first, x: first.x - (first.caret ? 0 : 2 / width),
+            w: 4 / width, caret: true, missing: true });
+        } else boxes.push(...measured.boxes);
         if (hit === focusHit && !focus) focus = measured.focus;
-        if (measured.box) notices.push({ ...hit.difference, box: measured.box,
+        if (measured.box) notices.push({ ...hit.difference, box: measured.box, clickBoxes: measured.boxes,
           target: { index, start: hit.start, end: hit.end }, source: hit.source });
       }
       return { count: hits.length, focus, boxes, notices };
@@ -269,6 +274,7 @@ if (typeof module === 'object' && module.exports) {
         mark.style.cssText = `position:absolute;left:${box.x * 100}%;top:${box.y * 100}%;width:${box.w * 100}%;height:${box.h * 100}%;border-radius:2px;pointer-events:none;`;
         mark.style.background = color;
         mark.classList.toggle(caretClass, box.caret);
+        if (missingClass) mark.classList.toggle(missingClass, !!box.missing);
       }
       while (overlay.children.length > boxes.length) overlay.lastElementChild.remove();
       const painted = { node: overlay, boxes };
